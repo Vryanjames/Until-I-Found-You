@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{margin:0}</style>
 <title>Finding Love Love</title>
-<meta name="claude:search" content="A tiny retro top-down pixel game with a surprise ending. Press start, walk across the meadow with WASD, arrows or by dragging, and find her.">
+<meta name="claude:search" content="A tiny retro top-down pixel game with a surprise ending. Press start, walk across the meadow with WASD, arrows or by dragging, and find her. She kisses his cheek and he jumps for joy.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
 <style>
   /* centred 160x144 handheld screen with CRT layers; deliberately one dark look */
@@ -200,10 +200,13 @@ function update(dt){
   $('dist').textContent=Math.round(dist/8);
   if(playing&&!together&&dist<18){together=true;$('hud').hidden=true;
     [523,659,784,1047,784,1047].forEach((f,i)=>tone(f,f,.18,'square',.045,i*.15))}
-  if(together){love=Math.min(1,love+dt/2.6);
+  if(together){facing='down';love=Math.min(1,love+dt/2.6);
     const was=since;since+=dt;
     if(was<SIGN&&since>=SIGN)[659,784,1047].forEach((f,i)=>tone(f,f,.15,'square',.045,i*.12));
+    // her cheek kiss: a little smooch, then his happy squeak
+    if(was<HERS+.3&&since>=HERS+.3)[784,1047].forEach((f,i)=>tone(f,f,.08,'square',.05,i*.07));
     if(was<HERS+.5&&since>=HERS+.5)tone(880,990,.12);
+    if(was<HIS&&since>=HIS)[523,659,784,1047].forEach((f,i)=>tone(f,f,.09,'square',.05,i*.08));
     if(was<HIS+.5&&since>=HIS+.5)tone(520,590,.12);
     // step up beside her
     boy.x+=(girl.x-12-boy.x)*Math.min(1,dt*8);boy.y+=(girl.y-boy.y)*Math.min(1,dt*8)}
@@ -220,14 +223,30 @@ function draw(){
   g.setTransform(z,0,0,z,-cx*z,-cy*z);
   g.drawImage(map,0,0);
   for(const p of dust)rect(g,`rgba(150,105,60,${p.a*.7})`,p.x-4+(1-p.a)*8,p.y-(1-p.a)*5,2,2);
-  const kiss=love>.12;
+  // the cheek kiss: she leans in on "I LOVE YOU", he melts, then bounces on "I LOVE YOU TOO"
+  const a=since-HERS,
+    lean=together?ease(a/.35)*(1-ease((a-1.7)/.4)):0,
+    glad=together&&since>HERS+.35,
+    ex=together&&since>HIS,
+    hop=ex&&!still?Math.abs(Math.sin((since-HIS)*9))*5:0,
+    wig=ex&&!still?Math.round(Math.sin((since-HIS)*18)):0,
+    sway=together&&!glad&&!still?Math.floor(t*2)%2:0;
   rect(g,'rgba(0,0,0,.2)',girl.x-6,girl.y-1,12,3);rect(g,'rgba(0,0,0,.2)',boy.x-6,boy.y-1,12,3);
-  const him=()=>{const img=kiss?BOYKISS:BOY[facing][Math.floor(walk)%4];g.drawImage(img,Math.round(boy.x)-8+(kiss?1:0),Math.round(boy.y)-img.height+1)};
-  const her=()=>{const img=kiss?GIRLKISS:GIRL,bob=!kiss&&!still?Math.floor(t*2)%2:0;g.drawImage(img,girl.x-8-(kiss?1:0),girl.y-img.height+1-bob)};
+  const him=()=>{const img=ex?BOY.down[0]:glad?BOYKISS:BOY[facing][Math.floor(walk)%4];
+    g.drawImage(img,Math.round(boy.x)-8+(glad&&!ex?1:0)+wig,Math.round(boy.y)-img.height+1-Math.round(hop)-sway)};
+  const her=()=>{const img=lean>.4?GIRLKISS:GIRL,bob=!still&&lean<.4?Math.floor(t*2)%2:0;
+    g.drawImage(img,Math.round(girl.x-8-lean*4),Math.round(girl.y-img.height+1-bob-lean*2))};
   boy.y<girl.y?(him(),her()):(her(),him());
+  // blush on his cheek while he's being kissed
+  if(glad&&!ex){g.globalAlpha=.7;rect(g,'#ff5f7e',boy.x+3,boy.y-13,3,2);g.globalAlpha=1}
   if(love>.2)for(let i=0;i<6;i++){const f=still?i/6:(t*.35+i/6)%1;g.globalAlpha=(1-f)*ease(love*2)*(1-talk);
     g.drawImage(HEART,Math.round(girl.x-9+Math.sin(i*2.4+f*5)*12),Math.round(girl.y-22-f*18));g.globalAlpha=1}
   else if(playing&&!together&&Math.floor(t*2)%2)g.drawImage(HEART,girl.x-3,girl.y-30);
+  // hearts pop up between them when she kisses him, and from him when he's excited
+  if(together&&since>HERS+.35){const n=ex?9:6;
+    for(let i=0;i<n;i++){const f=still?i/n:(t*.9+i/n)%1,mid=(ex&&i%2)?boy.x:(boy.x+girl.x)/2;
+      g.globalAlpha=1-f;g.drawImage(HEART,Math.round(mid-3+Math.sin(i*2.1+f*6)*9),Math.round(girl.y-26-f*26))}
+    g.globalAlpha=1}
   g.setTransform(1,0,0,1,0,0);
   const bar=Math.round(9*ease(love/.25));
   rect(g,'#120b16',0,0,160,bar);
