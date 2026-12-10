@@ -1,0 +1,263 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0}</style>
+<title>Finding Love Love</title>
+<meta name="claude:search" content="A tiny retro top-down pixel game with a surprise ending. Press start, walk across the meadow with WASD, arrows or by dragging, and find her.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+<style>
+  /* centred 160x144 handheld screen with CRT layers; deliberately one dark look */
+  :root{--k:3px;--ink:#fff;--gold:#ffd700;color-scheme:dark}
+  html,body{height:100%;overflow:hidden;background:#000}
+  body{display:flex;align-items:center;justify-content:center;font-family:'Press Start 2P',monospace;color:var(--ink);
+    touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+  .frame{position:relative;width:calc(var(--k)*160);height:calc(var(--k)*144);border-radius:4px;overflow:hidden;
+    box-shadow:0 0 50px rgba(0,0,0,.8),0 0 90px rgba(93,63,211,.45)}
+  .frame>*{position:absolute;inset:0}
+  canvas{width:100%;height:100%;display:block;image-rendering:pixelated}
+  [hidden]{display:none!important}
+  .crt{pointer-events:none;z-index:3;background:
+    repeating-linear-gradient(0deg,transparent 0 2px,rgba(0,0,0,.14) 2px 4px),
+    radial-gradient(circle at center,transparent 60%,rgba(0,0,0,.4));box-shadow:inset 0 0 40px rgba(0,0,0,.5)}
+  .corner{position:absolute;width:calc(var(--k)*5);height:calc(var(--k)*5);border:2px solid rgba(255,255,255,.6)}
+  .tl{top:6px;left:6px;border-width:2px 0 0 2px}.tr{top:6px;right:6px;border-width:2px 2px 0 0}
+  .bl{bottom:6px;left:6px;border-width:0 0 2px 2px}.br{bottom:6px;right:6px;border-width:0 2px 2px 0}
+  .hud{pointer-events:none;z-index:2;display:flex;justify-content:space-between;align-items:flex-start;padding:12px;font-size:calc(var(--k)*3.6)}
+  .hud div{background:rgba(0,0,0,.65);border:2px solid rgba(255,255,255,.35);border-radius:4px;padding:.8em 1em}
+  .hud span{color:var(--gold)}
+  .start{z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--k)*18);background:rgba(10,4,24,.86)}
+  h1{margin:0;text-align:center;font-size:calc(var(--k)*11);line-height:1.5;text-shadow:.18em .18em 0 #f06,-.08em -.08em 0 #0cf}
+  h1 small{display:block;font-size:.42em;color:#bbb;text-shadow:none}
+  button{font:calc(var(--k)*6) 'Press Start 2P',monospace;color:var(--ink);background:transparent;border:3px solid var(--ink);
+    padding:1.1em 1.8em;cursor:pointer;box-shadow:0 0 20px rgba(255,255,255,.35)}
+  button:hover,button:focus-visible{background:var(--ink);color:#000}
+  .shake{animation:shake .25s}
+  @keyframes shake{25%,75%{transform:translateX(-4px)}50%{transform:translateX(4px)}}
+  @media (prefers-reduced-motion:reduce){.shake{animation:none}}
+</style>
+<div class="frame" id="frame">
+  <canvas id="c" width="160" height="144" role="img" aria-label="Top-down pixel meadow. Walk to the girl with WASD, the arrow keys, or by dragging."></canvas>
+  <div class="hud" id="hud" hidden><div>LV <span>1</span></div><div>HER <span id="dist">0</span>m</div></div>
+  <div class="start" id="start"><h1>FINDING<br>LOVE LOVE</h1><button id="go">PRESS START</button></div>
+  <div class="crt"><i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i></div>
+</div>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d'),frameEl=$('frame');
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const make=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
+function fit(){const r=devicePixelRatio||1,k=Math.max(1,Math.floor(Math.min((innerWidth-16)/160,(innerHeight-16)/144)*r))/r;
+  document.documentElement.style.setProperty('--k',k+'px')}
+addEventListener('resize',fit);fit();
+const PAL={k:'#241626',h:'#4a2c2a',H:'#6e443a',s:'#ffd2ae',S:'#e8a987',e:'#241626',p:'#ff8f9c',w:'#ffffff',
+  b:'#3d5a99',B:'#2c4176',n:'#33344f',o:'#6b3f2a',r:'#ef5d7f',R:'#c23f66',y:'#ffe066'};
+function sprite(rows){const c=make(rows[0].length,rows.length),x=c.getContext('2d');
+  rows.forEach((row,j)=>[...row].forEach((q,i)=>{if(PAL[q]){x.fillStyle=PAL[q];x.fillRect(i,j,1,1)}}));return c}
+const boyHead=[
+ "....kkkkkkk.....",
+ "..kkHHHHhhhkk...",
+ ".kHHHhhhhhhhhk..",
+ ".khHhhhhhhhhhhk.",
+ "khhhhhhhhhhhhhk.",
+ "khhhhhshhhshhhk.",
+ "khhhsssssssshhk.",
+ "khhssessssesssk.",
+ "khhssessssessk..",
+ ".khspssssssspk..",
+ "..kSssssssssk...",
+ "...kkSSSSSkk...."];
+const boyBody=[
+ "....kbbwwbbk....",
+ "...kbbbwwbbbk...",
+ "...ksbbbbbbsk...",
+ "...ksBbbbbBsk...",
+ "....kBBBBBBk....",];
+const girlHead=[
+ ".....kkkkkk.....",
+ "...kkHHhhhhkk...",
+ "..kHHhhhhhhhhk..",
+ ".kHhhhhhhhhhhrk.",
+ ".khhhhhhhhhhrrrk",
+ "khhhhhshhshhhrk.",
+ "khhhsssssssshhk.",
+ "khhssessssesshk.",
+ "khhssessssesshk.",
+ "khhspsssssspshk.",
+ "khhhSsssssssShk.",
+ "khhhkkSSSSkkhhk."];
+const girlBody=[
+ "khhhkrrwwrrkhhk.",
+ ".khkrrrrrrrrkk..",
+ "..ksrRrrrrRsk...",
+ "..kkRrrrrrrRk...",
+ "...kRRRRRRRRk..."];
+
+/* four directions: front, back, side (flipped for left) */
+const frontHead=[
+ "....kkkkkkkk....","..kkHHHHhhhhkk..",".kHHHhhhhhhhhhk.",".khHhhhhhhhhhhk.","khhhhhhhhhhhhhhk","khhhhshhhhshhhhk",
+ "khhsssssssssshhk","khhssesssessshhk",".khssesssessshk.",".kspsssssssspsk.","..kSsssssssSkk..","...kkSSSSSSkk..."];
+const backHead=[...frontHead.slice(0,5),"khhhhhhhhhhhhhhk","khhhhhhhhhhhhhhk","khhhhhhhhhhhhhhk",".khhhhhhhhhhhhk.",".khhhhhhhhhhhhk.","..khhhhhhhhhhk..","...kkSSSSSSkk..."];
+const backBody=boyBody.map(r=>r.replace(/w/g,'b'));
+const flip=c=>{const f=make(c.width,c.height),x=f.getContext('2d');x.translate(c.width,0);x.scale(-1,1);x.drawImage(c,0,0);return f};
+const stepL=["....knnkknnk....","....kook.knnk...",".........kook..."],stepR=["....knnkknnk....","...knnk.kook....","...kook........."],
+      idle=["....knnkknnk....","....knnk.knnk...","....kook.kook..."];
+const set=(hd,bd)=>[idle,stepL,idle,stepR].map(l=>sprite([...hd,...bd,...l]));
+const BOY={down:set(frontHead,boyBody),up:set(backHead,backBody),
+  right:[0,1,0,2].map(i=>sprite([...boyHead,...boyBody,...[["....knnkknnk....","....knnk.knnk...","....kook.kook..."],["...knnk...knnk..","..knnk.....knnk.","..kook.....kook."],[".....knnnnk.....",".....knnnnk.....",".....koooook...."]][i]]))};
+BOY.left=BOY.right.map(flip);
+const GIRL=sprite([...girlHead,...girlBody,"....kssk.kssk...","....kssk.kssk...","....koook.koook."]);
+const shut=head=>head.map((r,j)=>j===7?r.replace(/ssesssses/,'seeesseee'):j===8?r.replace(/e/g,'s'):r);
+const BOYKISS=sprite([...shut(boyHead),...boyBody,...idle]);
+const GIRLKISS=flip(sprite([...shut(girlHead),...girlBody,"....kssk.kssk...","....kssk.kssk...","....koook.koook."]));
+const HEART=sprite([".kk.kk.","krrkrrk","krwrrrk","krrrrrk",".krrrk.","..krk..","...k..."]);
+
+/* ---------- the map, painted once ---------- */
+const MW=320,MH=272,map=make(MW,MH),m=map.getContext('2d'),walls=[];
+const rect=(x,c,a,b,d,e)=>{x.fillStyle=c;x.fillRect(Math.round(a),Math.round(b),d,e)};
+function disc(x,c,cx,cy,r){for(let j=-r;j<=r;j++){const q=Math.floor(Math.sqrt(r*r-j*j+r*.8));rect(x,c,cx-q,cy+j,q*2+1,1)}}
+let seed=7;const rnd=n=>(seed=(seed*16807)%2147483647)%n;
+const girl={x:262,y:70},boy={x:52,y:226};
+rect(m,'#7cc95c',0,0,MW,MH);
+for(let i=0;i<900;i++){const x=rnd(MW),y=rnd(MH),c=rnd(2)?'#8ed66a':'#68b54c';rect(m,c,x,y,2,1);rect(m,c,x+1,y-1,1,1)}
+const path=[[52,234],[52,180],[150,180],[150,78],[246,78]];
+for(const [c,r] of [['#b98d57',11],['#e6c185',9]])
+  for(let i=1;i<path.length;i++){const [a,b]=path[i-1],[x,y]=path[i];
+    rect(m,c,Math.min(a,x)-r,Math.min(b,y)-r,Math.abs(x-a)+r*2,Math.abs(y-b)+r*2)}
+for(let i=0;i<90;i++){const s=rnd(4),[a,b]=path[s],[x,y]=path[s+1],f=rnd(100)/100;rect(m,'#cfa56a',a+(x-a)*f+rnd(13)-6,b+(y-b)*f+rnd(13)-6,2,1)}
+// pond
+for(const [c,d] of [['#3d7a52',3],['#4fb4e8',0]]){disc(m,c,230,184,22+d);disc(m,c,252,190,18+d)}
+for(const [x,y] of [[220,176],[244,194],[262,184]])rect(m,'#c9ecff',x,y,7,1);
+walls.push([206,164,64,42]);
+function flower(x,y){const c=['#ffffff','#ffe066','#ff8fb0','#ff5f7e'][rnd(4)];rect(m,c,x-1,y,3,1);rect(m,c,x,y-1,1,3);rect(m,'#ffb000',x,y,1,1)}
+for(let i=0;i<70;i++)flower(rnd(MW),rnd(MH));
+for(let i=0;i<46;i++)flower(222+rnd(80),34+rnd(26));
+function tree(x,y){
+  disc(m,'rgba(0,0,0,.18)',x,y,9);rect(m,'#241626',x-3,y-9,7,11);rect(m,'#8a5535',x-2,y-9,5,10);
+  disc(m,'#241626',x,y-17,12);disc(m,'#3f9d4a',x,y-17,11);disc(m,'#6cc35a',x-3,y-21,5);
+  walls.push([x-6,y-5,13,8]);
+}
+for(let x=10;x<MW;x+=22){tree(x,28);tree(x+8,MH+6)}
+for(let y=52;y<MH;y+=24){tree(8,y);tree(MW-8,y+6)}
+for(const [x,y] of [[70,92],[96,108],[62,128],[104,62],[196,128],[286,132],[118,232],[180,228],[200,246],[96,150]])tree(x,y);
+const FONT={I:["111","010","010","010","010","010","111"],L:["10000","10000","10000","10000","10000","10000","11111"],
+  K:["10001","10010","10100","11000","10100","10010","10001"],E:["11111","10000","10000","11110","10000","10000","11111"],
+  U:["10001","10001","10001","10001","10001","10001","01110"]};
+const sg=make(100,88),s=sg.getContext('2d');
+(function(){
+  rect(s,'#241626',3,1,94,54);rect(s,'#c98f5c',5,3,90,50);rect(s,'#e3b07a',5,3,90,46);
+  for(const [a,b] of [[3,1],[96,1],[3,54],[96,54]])s.clearRect(a,b,1,1);
+  for(let i=0;i<40;i++)rect(s,'#d29d68',8+(i*37)%83,6+(i*13)%40,2,1);
+  let x=12;
+  for(const q of "I LIKE U"){if(q===' '){x+=8;continue}
+    const f=FONT[q];f.forEach((r,j)=>[...r].forEach((v,i)=>{if(v==='1')rect(s,'#241626',x+i*2,21+j*2,2,2)}));x+=f[0].length*2+2}
+  for(const left of [true,false]){
+    const m=(a,b,c,d,e)=>rect(s,c,left?a:100-a-d,b,d,e);
+    m(1,40,'#241626',16,48);m(3,42,'#ffd2ae',12,46);m(3,42,'#e8a987',3,46);
+    m(15,44,'#241626',10,12);m(13,46,'#ffd2ae',10,8);m(15,52,'#e8a987',8,2);
+    for(const [a,b] of [[1,40],[2,40],[1,41],[16,40]])s.clearRect(left?a:99-a,b,1,1);
+  }
+})();
+
+
+/* ---------- sound ---------- */
+let ac;
+function tone(f,end,len,type='square',vol=.05,delay=0){if(!ac)return;const o=ac.createOscillator(),a=ac.createGain(),s=ac.currentTime+delay;
+  o.type=type;o.frequency.setValueAtTime(f,s);o.frequency.exponentialRampToValueAtTime(end,s+len);
+  a.gain.setValueAtTime(vol,s);a.gain.exponentialRampToValueAtTime(.001,s+len);o.connect(a);a.connect(ac.destination);o.start(s);o.stop(s+len)}
+
+/* ---------- input: keys, or drag anywhere ---------- */
+const KEYS={KeyW:'up',ArrowUp:'up',KeyS:'down',ArrowDown:'down',KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right'};
+let held=[],drag=null,from=null;
+addEventListener('keydown',e=>{const d=KEYS[e.code];if(!d)return;e.preventDefault();if(!held.includes(d))held.unshift(d)});
+addEventListener('keyup',e=>{held=held.filter(d=>d!==KEYS[e.code])});
+addEventListener('pointerdown',e=>{from=[e.clientX,e.clientY]});
+addEventListener('pointermove',e=>{if(!from)return;const x=e.clientX-from[0],y=e.clientY-from[1];
+  drag=Math.hypot(x,y)<12?null:Math.abs(x)>Math.abs(y)?(x>0?'right':'left'):(y>0?'down':'up')});
+const lift=()=>{from=drag=null};
+addEventListener('pointerup',lift);addEventListener('pointercancel',lift);
+addEventListener('blur',()=>{held=[];lift()});
+
+let playing=false,facing='up',walk=0,love=0,t=0,last=0,together=false,since=0,bumped=false,cam=null,dust=[];
+$('go').onclick=()=>{try{ac=ac||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
+  playing=true;$('start').hidden=true;$('hud').hidden=false;$('go').blur();
+  [392,523,659].forEach((f,i)=>tone(f,f,.1,'square',.05,i*.09))};
+
+const blocked=(x,y)=>x<8||x>MW-8||y<34||y>MH-3||walls.some(([a,b,w,h])=>x>a-4&&x<a+w+4&&y>b&&y<b+h);
+const ease=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
+
+function update(dt){
+  const d=playing&&!together?held[0]||drag:null;
+  let moved=false;
+  if(d){facing=d;
+    const dx=d==='left'?-1:d==='right'?1:0,dy=d==='up'?-1:d==='down'?1:0,nx=boy.x+dx*54*dt,ny=boy.y+dy*54*dt;
+    if(!blocked(nx,ny)){boy.x=nx;boy.y=ny;moved=true;bumped=false}
+    else if(!bumped){bumped=true;tone(90,60,.12,'square',.08);frameEl.classList.remove('shake');void frameEl.offsetWidth;frameEl.classList.add('shake')}
+  }else bumped=false;
+  if(moved){const before=Math.floor(walk);walk+=dt*8;
+    if(Math.floor(walk)!==before&&Math.floor(walk)%2){tone(160,60,.05,'triangle',.09);dust.push({x:boy.x,y:boy.y,a:1})}
+  }else walk=0;
+  dust=dust.filter(p=>(p.a-=dt*2.5)>0);
+  const dist=Math.hypot(boy.x-girl.x,boy.y-girl.y);
+  $('dist').textContent=Math.round(dist/8);
+  if(playing&&!together&&dist<18){together=true;$('hud').hidden=true;
+    [523,659,784,1047,784,1047].forEach((f,i)=>tone(f,f,.18,'square',.045,i*.15))}
+  if(together){love=Math.min(1,love+dt/2.6);
+    const was=since;since+=dt;
+    if(was<SIGN&&since>=SIGN)[659,784,1047].forEach((f,i)=>tone(f,f,.15,'square',.045,i*.12));
+    if(was<HERS+.5&&since>=HERS+.5)tone(880,990,.12);
+    if(was<HIS+.5&&since>=HIS+.5)tone(520,590,.12);
+    // step up beside her
+    boy.x+=(girl.x-12-boy.x)*Math.min(1,dt*8);boy.y+=(girl.y-boy.y)*Math.min(1,dt*8)}
+}
+
+function draw(){
+  const ahead={left:[-14,0],right:[14,0],up:[0,-14],down:[0,14]}[facing];
+  const aim=[Math.max(0,Math.min(MW-160,boy.x-80+ahead[0])),Math.max(0,Math.min(MH-144,boy.y-82+ahead[1]))];
+  if(!cam)cam=aim.slice();cam[0]+=(aim[0]-cam[0])*.1;cam[1]+=(aim[1]-cam[1])*.1;
+  // movie camera: ease from following him to a 2x close-up of the two
+  const k=ease((love-.08)/.45),z=1+k,talk=ease(since-TALK);
+  const cx=Math.round(cam[0])*(1-k)+(girl.x-6-40)*k,cy=Math.round(cam[1])*(1-k)+(girl.y-30-30*talk)*k;
+  g.imageSmoothingEnabled=false;
+  g.setTransform(z,0,0,z,-cx*z,-cy*z);
+  g.drawImage(map,0,0);
+  for(const p of dust)rect(g,`rgba(150,105,60,${p.a*.7})`,p.x-4+(1-p.a)*8,p.y-(1-p.a)*5,2,2);
+  const kiss=love>.12;
+  rect(g,'rgba(0,0,0,.2)',girl.x-6,girl.y-1,12,3);rect(g,'rgba(0,0,0,.2)',boy.x-6,boy.y-1,12,3);
+  const him=()=>{const img=kiss?BOYKISS:BOY[facing][Math.floor(walk)%4];g.drawImage(img,Math.round(boy.x)-8+(kiss?1:0),Math.round(boy.y)-img.height+1)};
+  const her=()=>{const img=kiss?GIRLKISS:GIRL,bob=!kiss&&!still?Math.floor(t*2)%2:0;g.drawImage(img,girl.x-8-(kiss?1:0),girl.y-img.height+1-bob)};
+  boy.y<girl.y?(him(),her()):(her(),him());
+  if(love>.2)for(let i=0;i<6;i++){const f=still?i/6:(t*.35+i/6)%1;g.globalAlpha=(1-f)*ease(love*2)*(1-talk);
+    g.drawImage(HEART,Math.round(girl.x-9+Math.sin(i*2.4+f*5)*12),Math.round(girl.y-22-f*18));g.globalAlpha=1}
+  else if(playing&&!together&&Math.floor(t*2)%2)g.drawImage(HEART,girl.x-3,girl.y-30);
+  g.setTransform(1,0,0,1,0,0);
+  const bar=Math.round(9*ease(love/.25));
+  rect(g,'#120b16',0,0,160,bar);
+  const up=ease((since-SIGN)/1.2)*(1-ease((since-TALK)/.7));
+  if(up>0)g.drawImage(sg,30,Math.round(144-up*82+(still?0:Math.sin(t*3))));
+  rect(g,'#120b16',0,144-bar,160,bar);
+  bubble('I LOVE YOU',since-HERS,60,13,[[100,70],[106,46]]);
+  bubble('I LOVE YOU TOO',since-HIS,5,43,[[64,76],[56,72]]);
+}
+/* ---------- thought bubbles after the sign ---------- */
+Object.assign(FONT,{B:["11110","10001","10001","11110","10001","10001","11110"],Y:["10001","10001","01010","00100","00100","00100","00100"],
+  O:["01110","10001","10001","10001","10001","10001","01110"],V:["10001","10001","10001","10001","10001","01010","00100"],
+  T:["11111","00100","00100","00100","00100","00100","00100"],',':["00","00","00","00","00","01","10"]});
+const width=str=>[...str].reduce((n,q)=>n+(q===' '?4:FONT[q][0].length+1),-1);
+function say(str,n,x,y){for(const q of str.slice(0,n)){if(q===' '){x+=4;continue}
+  FONT[q].forEach((r,j)=>[...r].forEach((v,i)=>{if(v==='1')rect(g,'#241626',x+i,y+j,1,1)}));x+=FONT[q][0].length+1}}
+// age: seconds since this line began; trail: the two little circles up from the speaker
+function bubble(str,age,x,y,trail){
+  if(age<0)return;
+  if(age>0)disc(g,'#241626',...[trail[0][0],trail[0][1]],3),disc(g,'#fff',trail[0][0],trail[0][1],2);
+  if(age>.2)disc(g,'#241626',trail[1][0],trail[1][1],5),disc(g,'#fff',trail[1][0],trail[1][1],4);
+  if(age<.4)return;
+  const w=94,h=24,puffs=[];
+  for(let i=8;i<=w-8;i+=13)puffs.push([x+i,y+5],[x+i,y+h-5]);
+  puffs.push([x+6,y+h/2],[x+w-6,y+h/2]);
+  for(const [c,o] of [['#241626',1],['#fff',0]]){rect(g,c,x+7-o,y+5-o,w-14+o*2,h-10+o*2);for(const [a,b] of puffs)disc(g,c,a,b,6+o)}
+  say(str,Math.floor((age-.5)*18)+1>0?Math.floor((age-.5)*18)+1:0,x+Math.round((w-width(str))/2),y+9);
+}
+// seconds after he reaches her: the sign, which stays 15s, then the bubbles
+const SIGN=2,TALK=17,HERS=TALK+1.2,HIS=TALK+3.4;
+function loop(now){const dt=Math.min(.05,(now-last)/1000||0);last=now;t+=dt;update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
